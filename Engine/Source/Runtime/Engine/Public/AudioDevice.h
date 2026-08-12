@@ -1531,14 +1531,20 @@ private:
 	 * Adds an active sound to the audio device. Can be a new active sound or one provided by the re-triggering
 	 * loop system.
 	 */
-	void AddNewActiveSoundInternal(TSharedRef<FActiveSound> InActiveSound, TArray<FAudioParameter>&& InDefaultParams, FAudioVirtualLoop* InVirtualLoopToRetrigger = nullptr);
+	void AddNewActiveSoundInternal(TSharedRef<FActiveSound> InActiveSound, TArray<FAudioParameter>&& InDefaultParams, FAudioVirtualLoop* InVirtualLoopToRetrigger = nullptr, const FString* EventLogID = nullptr);
 
 
 	/**
 	 * Adds an active sound to the audio device. Can be a new active sound or one provided by the re-triggering
 	 * loop system.
 	*/
-	void AddNewActiveSoundInternal(const FActiveSound& InActiveSound, TArray<FAudioParameter>&& InDefaultParams, FAudioVirtualLoop* InVirtualLoopToRetrigger = nullptr);
+	void AddNewActiveSoundInternal(const FActiveSound& InActiveSound, TArray<FAudioParameter>&& InDefaultParams, FAudioVirtualLoop* InVirtualLoopToRetrigger = nullptr, const FString* EventLogID = nullptr);
+
+	/**
+	 * Emits a single instrumentation line describing a sound start, including the requesting
+	 * subsystem (EventLogID, if provided) and whether the sound was virtualized rather than made live.
+	 */
+	void LogSoundStart(const USoundBase* Sound, const FString* EventLogID, bool bWasVirtualized) const;
 
 	/**
 	 * Initializes the parameters on the active sound.

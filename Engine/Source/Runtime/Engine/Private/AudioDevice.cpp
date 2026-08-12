@@ -5277,7 +5277,7 @@ void FAudioDevice::AddNewActiveSound(TSharedRef<FActiveSound> ActiveSound, TArra
 	{
 		Sound->InitResources();
 	}
-	AddNewActiveSoundInternal(ActiveSound, MoveTemp(InDefaultParams));
+	AddNewActiveSoundInternal(ActiveSound, MoveTemp(InDefaultParams), nullptr, EventLogID);
 
 }
 
@@ -5289,7 +5289,7 @@ void FAudioDevice::AddNewActiveSound(const FActiveSound& NewActiveSound, TArray<
 	AddNewActiveSound(NewUniqueActiveSound, MoveTemp(InDefaultParams));
 }
 
-void FAudioDevice::AddNewActiveSoundInternal(TSharedRef<FActiveSound> NewActiveSound, TArray<FAudioParameter>&& InDefaultParams, FAudioVirtualLoop* InVirtualLoopToRetrigger)
+void FAudioDevice::AddNewActiveSoundInternal(TSharedRef<FActiveSound> NewActiveSound, TArray<FAudioParameter>&& InDefaultParams, FAudioVirtualLoop* InVirtualLoopToRetrigger, const FString* EventLogID)
 {
 	if (!IsInAudioThread())
 	{
@@ -5297,19 +5297,20 @@ void FAudioDevice::AddNewActiveSoundInternal(TSharedRef<FActiveSound> NewActiveS
 
 		checkf(nullptr == InVirtualLoopToRetrigger, TEXT("Virtual loops can only be retrigger from the audio thread"));
 
-		FAudioThread::RunCommandOnAudioThread([AudioDevice = this, NewActiveSound = MoveTemp(NewActiveSound), DefaultParams = MoveTemp(InDefaultParams)]() mutable
+		// The requester tag is copied by value, as the caller's storage may not outlive the audio thread command.
+		FAudioThread::RunCommandOnAudioThread([AudioDevice = this, NewActiveSound = MoveTemp(NewActiveSound), DefaultParams = MoveTemp(InDefaultParams), bHasEventLogID = EventLogID != nullptr, EventLogIDCopy = EventLogID ? *EventLogID : FString()]() mutable
 			{
-				AudioDevice->AddNewActiveSoundInternal(NewActiveSound, MoveTemp(DefaultParams));
+				AudioDevice->AddNewActiveSoundInternal(NewActiveSound, MoveTemp(DefaultParams), nullptr, bHasEventLogID ? &EventLogIDCopy : nullptr);
 			}, GET_STATID(STAT_AudioAddNewActiveSound));
 
 		return;
 	}
 
-	AddNewActiveSoundInternal(NewActiveSound.Get(), MoveTemp(InDefaultParams), InVirtualLoopToRetrigger);
+	AddNewActiveSoundInternal(NewActiveSound.Get(), MoveTemp(InDefaultParams), InVirtualLoopToRetrigger, EventLogID);
 
 }
 
-void FAudioDevice::AddNewActiveSoundInternal(const FActiveSound& InNewActiveSound, TArray<FAudioParameter>&& InDefaultParams, FAudioVirtualLoop* InVirtualLoopToRetrigger)
+void FAudioDevice::AddNewActiveSoundInternal(const FActiveSound& InNewActiveSound, TArray<FAudioParameter>&& InDefaultParams, FAudioVirtualLoop* InVirtualLoopToRetrigger, const FString* EventLogID)
 {
 	LLM_SCOPE(ELLMTag::AudioMisc);
 	
@@ -5319,9 +5320,10 @@ void FAudioDevice::AddNewActiveSoundInternal(const FActiveSound& InNewActiveSoun
 
 		checkf(nullptr == InVirtualLoopToRetrigger, TEXT("Virtual loops can only be retrigger from the audio thread"));
 
-		FAudioThread::RunCommandOnAudioThread([AudioDevice = this, InNewActiveSound, DefaultParams = MoveTemp(InDefaultParams)]() mutable
+		// The requester tag is copied by value, as the caller's storage may not outlive the audio thread command.
+		FAudioThread::RunCommandOnAudioThread([AudioDevice = this, InNewActiveSound, DefaultParams = MoveTemp(InDefaultParams), bHasEventLogID = EventLogID != nullptr, EventLogIDCopy = EventLogID ? *EventLogID : FString()]() mutable
 		{
-			AudioDevice->AddNewActiveSoundInternal(InNewActiveSound, MoveTemp(DefaultParams));
+			AudioDevice->AddNewActiveSoundInternal(InNewActiveSound, MoveTemp(DefaultParams), nullptr, bHasEventLogID ? &EventLogIDCopy : nullptr);
 		}, GET_STATID(STAT_AudioAddNewActiveSound));
 
 		return;
@@ -5394,6 +5396,7 @@ void FAudioDevice::AddNewActiveSoundInternal(const FActiveSound& InNewActiveSoun
 			constexpr bool bIsVirtualLoopRealizing = false;
 			InitSoundParams(VirtualLoop.GetActiveSound(), MoveTemp(InDefaultParams), bIsVirtualLoopRealizing);
 			AddVirtualLoop(VirtualLoop);
+			LogSoundStart(Sound, EventLogID, true /* bWasVirtualized */);
 			return;
 		}
 	}
@@ -5421,6 +5424,7 @@ void FAudioDevice::AddNewActiveSoundInternal(const FActiveSound& InNewActiveSoun
 				constexpr bool bIsVirtualLoopRealizing = false;
 				InitSoundParams(VirtualLoop.GetActiveSound(), MoveTemp(InDefaultParams), bIsVirtualLoopRealizing);
 				AddVirtualLoop(VirtualLoop);
+				LogSoundStart(Sound, EventLogID, true /* bWasVirtualized */);
 			}
 			else
 			{
@@ -5501,6 +5505,7 @@ void FAudioDevice::AddNewActiveSoundInternal(const FActiveSound& InNewActiveSoun
 
 	InitSoundParams(*ActiveSound, MoveTemp(InDefaultParams), InVirtualLoopToRetrigger != nullptr /*bIsVirtualLoopRealzing*/);
 	ActiveSounds.Add(ActiveSound);
+	LogSoundStart(Sound, EventLogID, false /* bWasVirtualized */);
 	if (ActiveSound->GetAudioComponentID() > 0)
 	{
 		TArray<FActiveSound*>& ActiveSoundArray = AudioComponentIDToActiveSoundMap.FindOrAdd(ActiveSound->GetAudioComponentID());
@@ -5512,6 +5517,16 @@ void FAudioDevice::AddNewActiveSoundInternal(const FActiveSound& InNewActiveSoun
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 	SendSoundStartedTraceMessage(*ActiveSound);
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
+}
+
+void FAudioDevice::LogSoundStart(const USoundBase* Sound, const FString* EventLogID, bool bWasVirtualized) const
+{
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	UE_LOGF(LogAudio, Log, "SoundStart: Sound=%ls Requester=%ls Virtualized=%d",
+		Sound ? *Sound->GetName() : TEXT("None"),
+		EventLogID ? **EventLogID : TEXT("Unknown"),
+		(int32)bWasVirtualized);
+#endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 }
 
 void FAudioDevice::InitSoundParams(FActiveSound& InOutActiveSound, TArray<FAudioParameter> InDefaultParams, bool bInIsVirtualLoopRealizing) const
