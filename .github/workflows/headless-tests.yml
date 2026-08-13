@@ -1,0 +1,23 @@
+name: Headless Automation Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  headless-tests:
+    name: ${{ matrix.compiler }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [g++, clang++]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build and run automation tests
+        env:
+          CXX: ${{ matrix.compiler }}
+        run: Tools/HeadlessTests/RunTests.sh
